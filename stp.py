@@ -28,6 +28,7 @@ from transformers import (
 )
 from peft import LoraConfig, get_peft_model, TaskType
 import argparse
+from packed_views import pack_views
 
 
 def get_messages(model_name, messages):
@@ -768,29 +769,9 @@ class RepresentationTrainer(Trainer):
                     "labels": inputs["labels"],
                     "attention_mask": inputs["attention_mask"],
                 }, True
-        batch_size = inputs["input_ids"].shape[0]
-        seq_length = inputs["input_ids"].shape[-1]
-        device = inputs["input_ids"].device
-        mask = torch.full((batch_size * 2, 1, seq_length, seq_length), -torch.inf).to(device)
-        last_token = self._last_token_index(inputs["input_ids"], inputs["labels"], inputs["attention_mask"])        
-        last_token_user = self._last_token_index(inputs["input_ids_user"], inputs["labels_user"], inputs["attention_mask_user"])
-        last_token_assistant = self._last_token_index(inputs["input_ids_assistant"], inputs["labels_assistant"], inputs["attention_mask_assistant"])
-        for i in range(inputs["input_ids_user"].shape[0]):
-            length, length_user, length_assistant = last_token[i] + 1, last_token_user[i] + 1, last_token_assistant[i] + 1
-            inputs["input_ids_user"][i, length_user:length_user + length_assistant] = inputs["input_ids_assistant"][i, :length_assistant]
-            inputs["labels_user"][i, length_user:length_user + length_assistant] = inputs["labels_assistant"][i, :length_assistant]
-            mask[i, :, 0:length, 0:length] = self._build_additive_mask(length)
-            mask[i + batch_size, :, 0:length_user, 0:length_user] = self._build_additive_mask(length_user)
-            mask[i + batch_size, :, length_user:length_user + length_assistant, length_user:length_user + length_assistant] = self._build_additive_mask(length_assistant)
-        self._last_token_user = last_token_user
-        self._last_token_assistant = last_token_assistant + last_token_user + 1
-        return {
-                "input_ids": torch.cat([inputs["input_ids"],
-                                        inputs["input_ids_user"]], dim=0),
-                "labels": torch.cat([inputs["labels"],
-                                    inputs["labels_user"]], dim=0),
-                "attention_mask": mask,
-            }, False
+        last_token = -1 if self.random_span_mask else self.last_token
+        packed, self._last_token_user, self._last_token_assistant = pack_views(inputs, last_token)
+        return packed, False
 
     def print_indexed_array(self, one_d_array):
         to_print = []
