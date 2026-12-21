@@ -32,7 +32,9 @@ The fine-tuning script is in `finetune.py`. A convenient driver script, `run.sh`
 
 For all experiments, we fix number of epochs to 4. The `last_token` setting depends on the model family; see the commented lines in `run.sh` for how to set it. Each configuration is run with 5 random seeds. We report mean accuracy and standard deviation.
 
-The original implementation required two additional forward passes to encode `Text` and `Code` separately. The latest version combines them into a single forward pass using a 4D additive attention mask. Enable this feature with `--additive_mask`. **NOTE**: `--additive_mask` may not work if the tokenizer applies left-padding.
+The original implementation required two additional forward passes to encode `Text` and `Code` separately. The latest version combines them into a single forward pass using a 4D additive attention mask. Enable this feature with `--additive_mask`. Packing compacts left- or right-padded views, preserves all valid tokens independently of `--last_token`, and resets positions for each view. It does not modify the input batch. The packed width grows when the combined views exceed the original width; allow for the resulting quadratic attention-mask memory cost. Use a model attention implementation supporting 4D additive masks (the regression tests use eager attention).
+
+Run the packed-view objective and gradient checks with `python -m pytest tests/test_packed_views.py`.
 
 ## Large models
 
@@ -66,7 +68,7 @@ To track FLOPs per step, pass `--track_flop` to `finetune.py`. This prints the F
 
 For fair comparisons, we provide `--same_flop`, which computes the number of training steps required to match the total FLOPs of standard fine-tuning, taking into account `--additive_mask` and/or `--jepa_ratio`. Checkpoints are saved at those steps and can be used for evaluatioin. 
 
-*  If `--additive_mask` is enabled, the same number of steps requires `2X` the compute.
+*  If `--additive_mask` is enabled, the `2X` estimate assumes the packed width does not grow. If the combined views exceed the original width, measure FLOPs rather than relying on this estimate or `--same_flop`.
 *  If `--jepa_ratio` is set to `1 - alpha`, the same number of steps use `(2 - alpha)X` the compute.
 
 ## Random JEPA-loss Dropout
