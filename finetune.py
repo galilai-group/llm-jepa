@@ -534,6 +534,10 @@ class RepresentationTrainer(Trainer):
         self.jepa_ratio = kwargs.pop('jepa_ratio', -1.0)
         assert self.jepa_l2 + self.jepa_mse <= 1, "Only one of jepa_l2 and jepa_mse can be True."
         super().__init__(*args, **kwargs)
+        # compute_loss() returns the mean over one micro-batch and does not use num_items_in_batch.
+        # Without this, Trainer assumes the loss is already normalized and skips dividing by
+        # gradient_accumulation_steps, so the loss and gradients are grad_accum times too large.
+        self.model_accepts_loss_kwargs = False
     
     def _last_token_index(self, input_ids, labels, attention_mask):
         index = []
